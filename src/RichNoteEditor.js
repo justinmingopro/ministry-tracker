@@ -14,7 +14,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model';
 import { markInputRule, markPasteRule } from '@tiptap/core';
 import TurndownService from 'turndown';
-import { useEffect, useImperativeHandle, forwardRef } from 'react';
+import { useEffect, useImperativeHandle, forwardRef, useRef } from 'react';
 import {
   Bold, Italic, Underline as UnderlineIcon, Strikethrough, Code, Link2,
   Highlighter, List, ListOrdered, Quote, Heading1, Heading2,
@@ -38,6 +38,13 @@ const turndown = new TurndownService({
   bulletListMarker: '-',
   emDelimiter: '*',
   strongDelimiter: '**',
+  // A <br> (from a soft line break — see renderNoteMarkdown's breaks: true)
+  // round-trips back to a plain '\n' instead of turndown's default
+  // trailing-two-spaces hard-break syntax, matching how this app has
+  // always stored multi-line notes (and keeping the round-trip exact, so
+  // the sync effect below doesn't see a spurious mismatch on every note
+  // with more than one line).
+  br: '',
 });
 turndown.addRule('scriptureHighlight', {
   filter: 'mark',
@@ -117,9 +124,21 @@ const RichNoteEditor = forwardRef(function RichNoteEditor({ markdown, onChange }
   }, []);
 
   // Keep the editor in sync when something outside it (switching from the
-  // raw Markdown tab, loading a different note) replaces the content wholesale.
+  // raw Markdown tab, loading a different note) replaces the content
+  // wholesale. Skip the very first run: the editor was just created with
+  // this exact `markdown` as its initial content (via useEditor's `content`
+  // option above), so re-applying it here would be redundant at best — and
+  // at worst, since marked/turndown don't guarantee a byte-identical
+  // round-trip, a spurious mismatch calls setContent() again right as the
+  // editor mounts, resetting ProseMirror's selection and leaving the native
+  // caret not rendering the moment you click in to place your cursor.
+  const isFirstSync = useRef(true);
   useEffect(() => {
     if (!editor) return;
+    if (isFirstSync.current) {
+      isFirstSync.current = false;
+      return;
+    }
     const current = markdownFromHTML(editor.getHTML());
     if (current !== markdown.trim()) {
       editor.commands.setContent(renderNoteMarkdown(markdown) || '<p></p>');

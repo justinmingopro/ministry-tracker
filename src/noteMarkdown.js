@@ -17,5 +17,11 @@ export function renderNoteMarkdown(content) {
     // it as strikethrough, which doesn't match what these notes meant
     // in Bear.
     .replace(/~([^~\n]+)~/g, '<u>$1</u>');
-  return marked.parse(processed);
+  // breaks: true — without it, marked treats a single newline as a soft
+  // break that browsers collapse to a space, so any note with single
+  // newlines between lines (addresses, outlines, multi-line quotes — the
+  // common case, as opposed to a blank-line-separated paragraph) renders
+  // as one run-on line. In the rich editor that reflow made it impossible
+  // to tell where your cursor actually was relative to the text you wrote.
+  return marked.parse(processed, { breaks: true });
 }
