@@ -3,7 +3,8 @@ import { supabase } from './supabaseClient';
 import {
   Search, Plus, ChevronLeft, BookOpen, MapPin, Phone,
   User, Calendar, Tag, Edit2, Trash2, X, Sun, Moon,
-  Filter, ChevronDown, AlertCircle, Download, Upload, Sparkles, LogOut, History, FileText
+  Filter, ChevronDown, AlertCircle, Download, Upload, Sparkles, LogOut, History, FileText,
+  Link2, ExternalLink
 } from 'lucide-react';
 import RichNoteEditor from './RichNoteEditor';
 import './App.css';
@@ -1118,7 +1119,7 @@ function LetterCard({ letter, onClick }) {
   return (
     <div className="visit-card note-card" onClick={onClick}>
       <div className="visit-header">
-        <span className="visit-date"><FileText size={13} /> {letter.title}</span>
+        <span className="visit-date">{letter.url ? <Link2 size={13} /> : <FileText size={13} />} {letter.title}</span>
         {letter.letter_date && (
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             {new Date(`${letter.letter_date}T00:00:00`).toLocaleDateString()}
@@ -1199,37 +1200,26 @@ function LetterUploadButton({ onDone }) {
   );
 }
 
-function LetterViewer({ letter, onSave, onClose, onDelete }) {
-  const [title, setTitle] = useState(letter.title);
-  const [description, setDescription] = useState(letter.description || '');
-  const [tags, setTags] = useState(letter.tags?.join(', ') || '');
-  const [letterDate, setLetterDate] = useState(letter.letter_date || '');
-  const [signedUrl, setSignedUrl] = useState(null);
-  const [previewError, setPreviewError] = useState('');
+function AddLetterLinkForm({ onSave, onClose }) {
+  const [title, setTitle] = useState('');
+  const [url, setUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let cancelled = false;
-    supabase.storage.from('letters').createSignedUrl(letter.storage_path, 3600).then(({ data, error: err }) => {
-      if (cancelled) return;
-      if (data) setSignedUrl(data.signedUrl);
-      if (err) setPreviewError(err.message);
-    });
-    return () => { cancelled = true; };
-  }, [letter.storage_path]);
-
-  const handleSave = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    let normalizedUrl = url.trim();
+    if (!normalizedUrl) { setError('Enter a URL'); return; }
+    if (!/^https?:\/\//i.test(normalizedUrl)) normalizedUrl = `https://${normalizedUrl}`;
     setSaving(true);
     setError('');
     try {
-      const { error: err } = await supabase.from('letters').update({
-        title: title.trim() || letter.file_name,
-        description: description.trim() || null,
-        tags: tags.trim() ? tags.split(',').map(t => t.trim()).filter(Boolean) : [],
-        letter_date: letterDate || null,
-      }).eq('id', letter.id);
+      let host = normalizedUrl;
+      try { host = new URL(normalizedUrl).hostname; } catch { /* keep raw url as fallback title */ }
+      const { error: err } = await supabase.from('letters').insert({
+        title: title.trim() || host,
+        url: normalizedUrl,
+      });
       if (err) throw err;
       onSave();
     } catch (err) {
@@ -1240,9 +1230,87 @@ function LetterViewer({ letter, onSave, onClose, onDelete }) {
   };
 
   return (
+    <form onSubmit={handleSubmit} className="form">
+      {error && <div className="error-msg"><AlertCircle size={14} /> {error}</div>}
+      <div className="form-row">
+        <label>URL</label>
+        <input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://..." autoFocus />
+      </div>
+      <div className="form-row">
+        <label>Title (optional — uses the page's domain if left blank)</label>
+        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Convention letter" />
+      </div>
+      <div className="form-actions">
+        <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Adding...' : 'Add Link'}</button>
+      </div>
+    </form>
+  );
+}
+
+function LetterViewer({ letter, onSave, onClose, onDelete }) {
+  const isLink = !letter.storage_path;
+  const [title, setTitle] = useState(letter.title);
+  const [url, setUrl] = useState(letter.url || '');
+  const [description, setDescription] = useState(letter.description || '');
+  const [tags, setTags] = useState(letter.tags?.join(', ') || '');
+  const [letterDate, setLetterDate] = useState(letter.letter_date || '');
+  const [signedUrl, setSignedUrl] = useState(null);
+  const [previewError, setPreviewError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isLink) return;
+    let cancelled = false;
+    supabase.storage.from('letters').createSignedUrl(letter.storage_path, 3600).then(({ data, error: err }) => {
+      if (cancelled) return;
+      if (data) setSignedUrl(data.signedUrl);
+      if (err) setPreviewError(err.message);
+    });
+    return () => { cancelled = true; };
+  }, [isLink, letter.storage_path]);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (isLink && !url.trim()) { setError('Enter a URL'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      let normalizedUrl = url.trim();
+      if (isLink && !/^https?:\/\//i.test(normalizedUrl)) normalizedUrl = `https://${normalizedUrl}`;
+      const { error: err } = await supabase.from('letters').update({
+        title: title.trim() || letter.file_name || normalizedUrl,
+        description: description.trim() || null,
+        tags: tags.trim() ? tags.split(',').map(t => t.trim()).filter(Boolean) : [],
+        letter_date: letterDate || null,
+        ...(isLink ? { url: normalizedUrl } : {}),
+      }).eq('id', letter.id);
+      if (err) throw err;
+      onSave();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openUrl = isLink ? url : signedUrl;
+
+  return (
     <div className="letter-viewer">
       <div className="letter-viewer-pdf">
-        {previewError ? (
+        {isLink ? (
+          <div className="empty-state">
+            <Link2 size={32} />
+            <p>{url || 'No URL set'}</p>
+            {url && (
+              <a className="btn-secondary" href={openUrl} target="_blank" rel="noreferrer">
+                <ExternalLink size={14} /> Open Link
+              </a>
+            )}
+          </div>
+        ) : previewError ? (
           <div className="empty-state"><AlertCircle size={32} /><p>{previewError}</p></div>
         ) : signedUrl ? (
           <iframe src={signedUrl} title={letter.title} className="letter-pdf-frame" />
@@ -1252,6 +1320,12 @@ function LetterViewer({ letter, onSave, onClose, onDelete }) {
       </div>
       <form onSubmit={handleSave} className="form">
         {error && <div className="error-msg"><AlertCircle size={14} /> {error}</div>}
+        {isLink && (
+          <div className="form-row">
+            <label>URL</label>
+            <input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://..." />
+          </div>
+        )}
         <div className="form-row">
           <label>Title</label>
           <input value={title} onChange={e => setTitle(e.target.value)} />
@@ -1275,7 +1349,7 @@ function LetterViewer({ letter, onSave, onClose, onDelete }) {
           <button type="button" className="btn-danger" style={{ marginRight: 'auto' }} onClick={() => onDelete(letter)}>
             <Trash2 size={14} />
           </button>
-          {signedUrl && (
+          {!isLink && signedUrl && (
             <a className="btn-secondary" href={signedUrl} target="_blank" rel="noreferrer">Open in New Tab</a>
           )}
           <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
@@ -1294,6 +1368,7 @@ function LettersView() {
   const [tags, setTags] = useState([]);
   const [viewingLetter, setViewingLetter] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [showAddLink, setShowAddLink] = useState(false);
 
   const loadLetters = useCallback(async () => {
     setLoading(true);
@@ -1308,7 +1383,7 @@ function LettersView() {
   useEffect(() => { loadLetters(); }, [loadLetters]);
 
   const handleDelete = async (letter) => {
-    await supabase.storage.from('letters').remove([letter.storage_path]);
+    if (letter.storage_path) await supabase.storage.from('letters').remove([letter.storage_path]);
     await supabase.from('letters').delete().eq('id', letter.id);
     setLetters(prev => prev.filter(l => l.id !== letter.id));
     setConfirmDelete(null);
@@ -1338,6 +1413,9 @@ function LettersView() {
             {tags.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
         )}
+        <button className="btn-secondary small" onClick={() => setShowAddLink(true)}>
+          <Link2 size={14} /> Add Link
+        </button>
         <LetterUploadButton onDone={loadLetters} />
       </div>
       <main className="contacts-list">
@@ -1348,7 +1426,7 @@ function LettersView() {
             <FileText size={48} />
             <h3>{letters.length === 0 ? 'No letters yet' : 'No results found'}</h3>
             <p>{letters.length === 0
-              ? 'Upload a PDF of a letter or instructions from the jw.org hub to get started.'
+              ? 'Upload a PDF, or add a link, to a letter or instructions from the jw.org hub to get started.'
               : 'Try a different search or tag.'}</p>
           </div>
         ) : (
@@ -1365,6 +1443,15 @@ function LettersView() {
             onSave={() => { setViewingLetter(null); loadLetters(); }}
             onClose={() => setViewingLetter(null)}
             onDelete={(letter) => { setViewingLetter(null); setConfirmDelete(letter); }}
+          />
+        </Modal>
+      )}
+
+      {showAddLink && (
+        <Modal title="Add Link" onClose={() => setShowAddLink(false)}>
+          <AddLetterLinkForm
+            onSave={() => { setShowAddLink(false); loadLetters(); }}
+            onClose={() => setShowAddLink(false)}
           />
         </Modal>
       )}
