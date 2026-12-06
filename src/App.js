@@ -4,7 +4,7 @@ import {
   Search, Plus, ChevronLeft, BookOpen, MapPin, Phone,
   User, Calendar, Tag, Edit2, Trash2, X, Sun, Moon,
   Filter, ChevronDown, AlertCircle, Download, Upload, Sparkles, LogOut, History, FileText,
-  Link2, ExternalLink
+  Link2, ExternalLink, Paperclip, Image as ImageIcon
 } from 'lucide-react';
 import RichNoteEditor from './RichNoteEditor';
 import './App.css';
@@ -914,6 +914,107 @@ function BearBulkUploadButton({ onDone }) {
   );
 }
 
+const ATTACHMENT_ACCEPT = 'image/*,application/pdf';
+
+function NoteAttachments({ noteId }) {
+  const [attachments, setAttachments] = useState([]);
+  const [urls, setUrls] = useState({});
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
+  const inputRef = useRef(null);
+
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('note_attachments').select('*').eq('note_id', noteId).order('created_at');
+    setAttachments(data || []);
+  }, [noteId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Signed URLs expire, so resolve them fresh whenever the attachment list
+  // changes rather than storing them — the bucket is private.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const entries = await Promise.all(attachments.map(async (a) => {
+        const { data } = await supabase.storage.from('note-attachments').createSignedUrl(a.storage_path, 3600);
+        return [a.id, data?.signedUrl];
+      }));
+      if (!cancelled) setUrls(Object.fromEntries(entries));
+    })();
+    return () => { cancelled = true; };
+  }, [attachments]);
+
+  const handleFiles = async (e) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/') || f.type === 'application/pdf');
+    if (files.length === 0) return;
+    setUploading(true);
+    setError('');
+    try {
+      for (const file of files) {
+        const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : '';
+        const storagePath = `${noteId}/${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`;
+        const { error: uploadError } = await supabase.storage
+          .from('note-attachments')
+          .upload(storagePath, file, { contentType: file.type });
+        if (uploadError) throw uploadError;
+
+        const { error: insertError } = await supabase.from('note_attachments').insert({
+          note_id: noteId, file_name: file.name, file_type: file.type, file_size: file.size, storage_path: storagePath,
+        });
+        if (insertError) throw insertError;
+      }
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+      if (inputRef.current) inputRef.current.value = '';
+    }
+  };
+
+  const handleDelete = async (attachment) => {
+    await supabase.storage.from('note-attachments').remove([attachment.storage_path]);
+    await supabase.from('note_attachments').delete().eq('id', attachment.id);
+    setAttachments(prev => prev.filter(a => a.id !== attachment.id));
+  };
+
+  return (
+    <div className="form-row">
+      <label>Attachments</label>
+      {error && <div className="error-msg"><AlertCircle size={14} /> {error}</div>}
+      {attachments.length > 0 && (
+        <div className="note-attachments-grid">
+          {attachments.map(a => (
+            <div key={a.id} className="note-attachment">
+              {a.file_type.startsWith('image/') ? (
+                urls[a.id] ? (
+                  <a href={urls[a.id]} target="_blank" rel="noreferrer">
+                    <img src={urls[a.id]} alt={a.file_name} className="note-attachment-thumb" />
+                  </a>
+                ) : (
+                  <div className="note-attachment-file"><ImageIcon size={22} /></div>
+                )
+              ) : (
+                <a href={urls[a.id] || '#'} target="_blank" rel="noreferrer" className="note-attachment-file">
+                  <FileText size={22} />
+                  <span>{a.file_name}</span>
+                </a>
+              )}
+              <button type="button" className="icon-btn small danger note-attachment-remove" title="Remove" onClick={() => handleDelete(a)}>
+                <X size={12} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <input ref={inputRef} type="file" accept={ATTACHMENT_ACCEPT} multiple style={{ display: 'none' }} onChange={handleFiles} />
+      <button type="button" className="btn-secondary small" onClick={() => inputRef.current?.click()} disabled={uploading}>
+        <Paperclip size={14} /> {uploading ? 'Uploading...' : 'Add Image / PDF'}
+      </button>
+    </div>
+  );
+}
+
 function NoteEditor({ note, onSave, onClose, onDelete }) {
   const [title, setTitle] = useState(note?.title || '');
   const [content, setContent] = useState(note?.content || '');
@@ -973,6 +1074,14 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
         <label>Tags (optional, comma-separated — auto-detected from #hashtags if left blank)</label>
         <input value={tags} onChange={e => setTags(e.target.value)} placeholder="e.g. talk, convention" />
       </div>
+      {note ? (
+        <NoteAttachments noteId={note.id} />
+      ) : (
+        <div className="form-row">
+          <label>Attachments</label>
+          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Save the note first to attach images or PDFs.</p>
+        </div>
+      )}
       <div className="form-actions">
         {note && onDelete && (
           <button type="button" className="btn-danger" style={{ marginRight: 'auto' }} onClick={() => onDelete(note)}>
@@ -988,10 +1097,16 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
 
 function NoteCard({ note, onClick }) {
   const preview = note.content?.replace(/[#*`_~>]/g, '').replace(/==/g, '').replace(/\s+/g, ' ').trim();
+  const attachmentCount = note.note_attachments?.[0]?.count || 0;
   return (
     <div className="visit-card note-card" onClick={onClick}>
       <div className="visit-header">
         <span className="visit-date"><BookOpen size={13} /> {note.title || 'Untitled'}</span>
+        {attachmentCount > 0 && (
+          <span style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 3 }}>
+            <Paperclip size={12} /> {attachmentCount}
+          </span>
+        )}
       </div>
       {preview && <div className="visit-notes">{preview.length > 160 ? preview.slice(0, 160) + '…' : preview}</div>}
       {note.tags?.length > 0 && (
@@ -1016,7 +1131,7 @@ function NotesView({ highlightNote, onHighlighted }) {
 
   const loadNotes = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase.from('bear_notes').select('*').order('note_modified_at', { ascending: false });
+    const { data } = await supabase.from('bear_notes').select('*, note_attachments(count)').order('note_modified_at', { ascending: false });
     if (data) {
       setNotes(data);
       setTags([...new Set(data.flatMap(n => n.tags || []))].sort());
@@ -1038,6 +1153,12 @@ function NotesView({ highlightNote, onHighlighted }) {
   const closeEditor = () => { setShowEditor(false); setEditingNote(null); };
 
   const handleDelete = async (note) => {
+    // The note_attachments rows cascade-delete with the note, but that
+    // doesn't remove the underlying storage files — clear those first.
+    const { data: attachments } = await supabase.from('note_attachments').select('storage_path').eq('note_id', note.id);
+    if (attachments?.length) {
+      await supabase.storage.from('note-attachments').remove(attachments.map(a => a.storage_path));
+    }
     await supabase.from('bear_notes').delete().eq('id', note.id);
     setNotes(prev => prev.filter(n => n.id !== note.id));
     setTags([...new Set(notes.filter(n => n.id !== note.id).flatMap(n => n.tags || []))].sort());
