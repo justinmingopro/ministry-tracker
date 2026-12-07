@@ -745,6 +745,52 @@ body {
 
 .modal-wide { max-width: 760px; }
 
+/* On a tablet, a modal capped at 760px reads as a small floating box lost in
+   a sea of overlay — give it most of the screen instead. Gated on
+   `pointer: coarse` (touch) rather than just a width range, so a desktop or
+   laptop browser window of a similar pixel width (mouse-driven) is
+   untouched and keeps the normal, more modest dialog size. */
+@media (pointer: coarse) and (min-width: 700px) {
+  .modal-big {
+    width: calc(100vw - 48px);
+    max-width: calc(100vw - 48px);
+    height: calc(100vh - 48px);
+    max-height: calc(100vh - 48px);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Let the writing area itself grow into the extra room instead of leaving
+     a fixed-size editor with empty space below it. */
+  .modal-big > .form {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .modal-big .form-row:has(.richtext-editor),
+  .modal-big .form-row:has(.note-markdown-source) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal-big .richtext-editor {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal-big .richtext-content,
+  .modal-big .note-markdown-source {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
 @keyframes modalIn {
   from { opacity: 0; transform: scale(0.96) translateY(8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }

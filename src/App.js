@@ -42,10 +42,37 @@ function StatusBadge({ status }) {
   );
 }
 
-function Modal({ title, onClose, children, wide }) {
+function Modal({ title, onClose, children, wide, big }) {
+  // iOS Safari lets the page behind a fixed-position overlay still scroll on
+  // touch (rubber-banding/scroll chaining) even with the body's overflow set
+  // to hidden — and once the on-screen keyboard opens and resizes the visual
+  // viewport, the background and the modal can end up reading touches at
+  // mismatched coordinates, so a tap meant for one lands on the other
+  // instead. Locking the body to its current scroll position for as long as
+  // any modal is open removes the background as something that can move or
+  // intercept touches at all. Saving/restoring whatever was there before (a
+  // per-instance closure, not a global flag) keeps this correct even if a
+  // modal is ever opened while another is still open.
+  useEffect(() => {
+    const scrollY = window.scrollY;
+    const body = document.body;
+    const prev = { position: body.style.position, top: body.style.top, width: body.style.width, overflow: body.style.overflow };
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    return () => {
+      body.style.position = prev.position;
+      body.style.top = prev.top;
+      body.style.width = prev.width;
+      body.style.overflow = prev.overflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`} onClick={e => e.stopPropagation()}>
+      <div className={`modal ${wide ? 'modal-wide' : ''} ${big ? 'modal-big' : ''}`} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose}><X size={20} /></button>
@@ -1211,7 +1238,7 @@ function NotesView({ highlightNote, onHighlighted }) {
       </main>
 
       {showEditor && (
-        <Modal title={editingNote ? 'Edit Note' : 'New Note'} onClose={closeEditor} wide>
+        <Modal title={editingNote ? 'Edit Note' : 'New Note'} onClose={closeEditor} wide big>
           <NoteEditor
             note={editingNote}
             onSave={() => { closeEditor(); loadNotes(); }}
@@ -1645,6 +1672,22 @@ async function callResearchAPI(question, thread, onDelta) {
   return { answer: result.answer, references: result.references || [] };
 }
 
+// A dropped connection (mobile/WiFi blip, backgrounded tab) throws a
+// TypeError from fetch itself ("Load failed" / "Failed to fetch"), distinct
+// from an Error we throw for a server-reported failure. That's transient, so
+// give it one automatic retry before surfacing it — for both a brand-new
+// question and a follow-up, since either can hit the same kind of blip.
+async function callResearchAPIWithRetry(question, thread, onDelta, onRetry) {
+  try {
+    return await callResearchAPI(question, thread, onDelta);
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err;
+    await new Promise((r) => setTimeout(r, 1000));
+    onRetry?.();
+    return await callResearchAPI(question, thread, onDelta);
+  }
+}
+
 function NoteReferenceChips({ references, onNavigateToNote }) {
   if (!references || references.length === 0) return null;
   return (
@@ -1727,7 +1770,11 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
     setStatus('loading');
     setError('');
     setPartialAnswer('');
-    callResearchAPI(question, [], (delta) => setPartialAnswer((p) => p + delta))
+    callResearchAPIWithRetry(
+      question, [],
+      (delta) => setPartialAnswer((p) => p + delta),
+      () => setPartialAnswer(''),
+    )
       .then(async ({ answer: rawA, references }) => {
         setThread([{ q: question, rawA, htmlA: formatAnswer(rawA), references }]);
         setStatus('done');
@@ -1776,24 +1823,12 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
     setStatus('loading');
     setError('');
     setPartialAnswer('');
-    const onDelta = (delta) => setPartialAnswer((p) => p + delta);
     try {
-      let result;
-      try {
-        result = await callResearchAPI(q, thread, onDelta);
-      } catch (err) {
-        // A dropped connection (mobile network blip, backgrounded tab) throws
-        // a TypeError from fetch itself ("Load failed" / "Failed to fetch"),
-        // distinct from an Error we throw for a server-reported failure.
-        // That's transient, so give it one automatic retry before giving up.
-        if (err instanceof TypeError) {
-          await new Promise((r) => setTimeout(r, 1000));
-          setPartialAnswer('');
-          result = await callResearchAPI(q, thread, onDelta);
-        } else {
-          throw err;
-        }
-      }
+      const result = await callResearchAPIWithRetry(
+        q, thread,
+        (delta) => setPartialAnswer((p) => p + delta),
+        () => setPartialAnswer(''),
+      );
       const { answer: rawA, references } = result;
       const newThread = [...thread, { q, rawA, htmlA: formatAnswer(rawA), references }];
       setThread(newThread);
