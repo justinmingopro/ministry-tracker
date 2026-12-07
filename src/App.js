@@ -43,6 +43,33 @@ function StatusBadge({ status }) {
 }
 
 function Modal({ title, onClose, children, wide }) {
+  // iOS Safari lets the page behind a fixed-position overlay still scroll on
+  // touch (rubber-banding/scroll chaining) even with the body's overflow set
+  // to hidden — and once the on-screen keyboard opens and resizes the visual
+  // viewport, the background and the modal can end up reading touches at
+  // mismatched coordinates, so a tap meant for one lands on the other
+  // instead. Locking the body to its current scroll position for as long as
+  // any modal is open removes the background as something that can move or
+  // intercept touches at all. Saving/restoring whatever was there before (a
+  // per-instance closure, not a global flag) keeps this correct even if a
+  // modal is ever opened while another is still open.
+  useEffect(() => {
+    const scrollY = window.scrollY;
+    const body = document.body;
+    const prev = { position: body.style.position, top: body.style.top, width: body.style.width, overflow: body.style.overflow };
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    return () => {
+      body.style.position = prev.position;
+      body.style.top = prev.top;
+      body.style.width = prev.width;
+      body.style.overflow = prev.overflow;
+      window.scrollTo(0, scrollY);
+    };
+  }, []);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className={`modal ${wide ? 'modal-wide' : ''}`} onClick={e => e.stopPropagation()}>
