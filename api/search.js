@@ -178,6 +178,15 @@ ${notesContext ? `\nPERSONAL NOTES that may be relevant to this question:\n\n${n
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
     const encoder = new TextEncoder();
 
+    // Minimal correlation logging — "Load failed" on the client leaves no
+    // trace server-side otherwise, since a dropped connection just ends the
+    // stream wherever it was, without throwing here. These lines at least
+    // show whether a given request was ever invoked, how far the agentic
+    // loop got, and how long it had been running when it stopped.
+    const reqId = Math.random().toString(36).slice(2, 8);
+    const startedAt = Date.now();
+    console.log(`[search ${reqId}] start, thread length ${thread.length}`);
+
     // Stream newline-delimited output so the connection stays active during
     // long searches. A follow-up (more context, more search turns) can take
     // long enough that a fully silent connection risks getting dropped as
@@ -190,9 +199,13 @@ ${notesContext ? `\nPERSONAL NOTES that may be relevant to this question:\n\n${n
     let heartbeat;
     const responseStream = new ReadableStream({
       async start(controller) {
-        heartbeat = setInterval(() => controller.enqueue(encoder.encode('\n')), 10000);
+        heartbeat = setInterval(() => {
+          console.log(`[search ${reqId}] heartbeat at +${Date.now() - startedAt}ms`);
+          controller.enqueue(encoder.encode('\n'));
+        }, 10000);
         const finish = (payload) => {
           clearInterval(heartbeat);
+          console.log(`[search ${reqId}] finish at +${Date.now() - startedAt}ms, ${payload.error ? `error: ${payload.error}` : 'success'}`);
           controller.enqueue(encoder.encode(JSON.stringify({ type: 'done', ...payload }) + '\n'));
           controller.close();
         };
@@ -203,6 +216,7 @@ ${notesContext ? `\nPERSONAL NOTES that may be relevant to this question:\n\n${n
           // indefinitely within the function's time budget.
           const MAX_TURNS = 8;
           for (let turn = 0; turn < MAX_TURNS; turn++) {
+            console.log(`[search ${reqId}] turn ${turn} start at +${Date.now() - startedAt}ms`);
             const stream = anthropic.messages.stream({
               model: 'claude-sonnet-5',
               max_tokens: 4096,

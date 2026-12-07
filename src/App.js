@@ -1645,6 +1645,22 @@ async function callResearchAPI(question, thread, onDelta) {
   return { answer: result.answer, references: result.references || [] };
 }
 
+// A dropped connection (mobile/WiFi blip, backgrounded tab) throws a
+// TypeError from fetch itself ("Load failed" / "Failed to fetch"), distinct
+// from an Error we throw for a server-reported failure. That's transient, so
+// give it one automatic retry before surfacing it — for both a brand-new
+// question and a follow-up, since either can hit the same kind of blip.
+async function callResearchAPIWithRetry(question, thread, onDelta, onRetry) {
+  try {
+    return await callResearchAPI(question, thread, onDelta);
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err;
+    await new Promise((r) => setTimeout(r, 1000));
+    onRetry?.();
+    return await callResearchAPI(question, thread, onDelta);
+  }
+}
+
 function NoteReferenceChips({ references, onNavigateToNote }) {
   if (!references || references.length === 0) return null;
   return (
@@ -1727,7 +1743,11 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
     setStatus('loading');
     setError('');
     setPartialAnswer('');
-    callResearchAPI(question, [], (delta) => setPartialAnswer((p) => p + delta))
+    callResearchAPIWithRetry(
+      question, [],
+      (delta) => setPartialAnswer((p) => p + delta),
+      () => setPartialAnswer(''),
+    )
       .then(async ({ answer: rawA, references }) => {
         setThread([{ q: question, rawA, htmlA: formatAnswer(rawA), references }]);
         setStatus('done');
@@ -1776,24 +1796,12 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
     setStatus('loading');
     setError('');
     setPartialAnswer('');
-    const onDelta = (delta) => setPartialAnswer((p) => p + delta);
     try {
-      let result;
-      try {
-        result = await callResearchAPI(q, thread, onDelta);
-      } catch (err) {
-        // A dropped connection (mobile network blip, backgrounded tab) throws
-        // a TypeError from fetch itself ("Load failed" / "Failed to fetch"),
-        // distinct from an Error we throw for a server-reported failure.
-        // That's transient, so give it one automatic retry before giving up.
-        if (err instanceof TypeError) {
-          await new Promise((r) => setTimeout(r, 1000));
-          setPartialAnswer('');
-          result = await callResearchAPI(q, thread, onDelta);
-        } else {
-          throw err;
-        }
-      }
+      const result = await callResearchAPIWithRetry(
+        q, thread,
+        (delta) => setPartialAnswer((p) => p + delta),
+        () => setPartialAnswer(''),
+      );
       const { answer: rawA, references } = result;
       const newThread = [...thread, { q, rawA, htmlA: formatAnswer(rawA), references }];
       setThread(newThread);
