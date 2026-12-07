@@ -42,7 +42,7 @@ function StatusBadge({ status }) {
   );
 }
 
-function Modal({ title, onClose, children, wide }) {
+function Modal({ title, onClose, children, wide, big }) {
   // iOS Safari lets the page behind a fixed-position overlay still scroll on
   // touch (rubber-banding/scroll chaining) even with the body's overflow set
   // to hidden — and once the on-screen keyboard opens and resizes the visual
@@ -72,7 +72,7 @@ function Modal({ title, onClose, children, wide }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`} onClick={e => e.stopPropagation()}>
+      <div className={`modal ${wide ? 'modal-wide' : ''} ${big ? 'modal-big' : ''}`} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose}><X size={20} /></button>
@@ -1238,7 +1238,7 @@ function NotesView({ highlightNote, onHighlighted }) {
       </main>
 
       {showEditor && (
-        <Modal title={editingNote ? 'Edit Note' : 'New Note'} onClose={closeEditor} wide>
+        <Modal title={editingNote ? 'Edit Note' : 'New Note'} onClose={closeEditor} wide big>
           <NoteEditor
             note={editingNote}
             onSave={() => { closeEditor(); loadNotes(); }}
