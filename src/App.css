@@ -977,6 +977,18 @@ body {
   transition: color var(--transition), border-color var(--transition), background var(--transition);
 }
 
+.richtext-select {
+  height: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+.richtext-select:hover { background: var(--surface); }
+
 .richtext-btn:hover { color: var(--text); background: var(--surface2); }
 .richtext-btn.active { color: var(--accent); border-color: var(--accent); background: rgba(250,204,21,0.1); }
 
@@ -989,6 +1001,21 @@ body {
   color: var(--text);
   min-height: 400px;
 }
+
+.richtext-content[data-font-size="small"] .ProseMirror { font-size: 12px; }
+.richtext-content[data-font-size="medium"] .ProseMirror { font-size: 14px; }
+.richtext-content[data-font-size="large"] .ProseMirror { font-size: 17px; }
+
+.richtext-content[data-line-spacing="single"] .ProseMirror { line-height: 1.3; }
+.richtext-content[data-line-spacing="normal"] .ProseMirror { line-height: 1.6; }
+.richtext-content[data-line-spacing="double"] .ProseMirror { line-height: 2.1; }
+
+/* Sub-paragraph indent (Tab, or the indent toolbar buttons) — set in from
+   the margin like a list item, but with no bullet. */
+.richtext-content .ProseMirror p[data-indent="1"] { margin-left: 24px; }
+.richtext-content .ProseMirror p[data-indent="2"] { margin-left: 48px; }
+.richtext-content .ProseMirror p[data-indent="3"] { margin-left: 72px; }
+.richtext-content .ProseMirror p[data-indent="4"] { margin-left: 96px; }
 
 .richtext-content .ProseMirror p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
