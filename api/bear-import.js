@@ -180,6 +180,12 @@ export default async function handler(req, res) {
     tags: n.tags || [],
     note_created_at: n.created || null,
     note_modified_at: n.modified || null,
+    // Only the in-app editor ever sends these — a bulk Bear/JW Library
+    // import has no concept of them, so omitting the keys entirely (rather
+    // than writing null) leaves an existing note's formatting untouched
+    // instead of resetting it on every re-import.
+    ...(n.font_size !== undefined ? { font_size: n.font_size } : {}),
+    ...(n.line_spacing !== undefined ? { line_spacing: n.line_spacing } : {}),
   }));
 
   const invalid = rows.filter((r) => !r.bear_note_id);

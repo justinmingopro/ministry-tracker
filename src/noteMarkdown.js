@@ -1,5 +1,14 @@
 import { marked } from 'marked';
 
+// Markdown has no "indent this paragraph" syntax that survives round-tripping
+// through marked — leading spaces/tabs risk being parsed as an indented code
+// block instead. This marker ("→", one per indent level) prefixing a
+// paragraph's raw text is invisible to marked (just ordinary characters, no
+// special meaning) and gets turned into a data-indent attribute below instead
+// of showing up as literal arrows.
+export const INDENT_MARKER = '→';
+export const MAX_INDENT = 4;
+
 // Shared by the Notes Markdown preview, search result snippets, and the
 // WYSIWYG editor's HTML bridge (RichNoteEditor.js) — turns ==highlighted==
 // spans into <mark>, then renders the rest as normal Markdown. The real
@@ -23,5 +32,7 @@ export function renderNoteMarkdown(content) {
   // common case, as opposed to a blank-line-separated paragraph) renders
   // as one run-on line. In the rich editor that reflow made it impossible
   // to tell where your cursor actually was relative to the text you wrote.
-  return marked.parse(processed, { breaks: true });
+  let html = marked.parse(processed, { breaks: true });
+  html = html.replace(new RegExp(`<p>(${INDENT_MARKER}+)`, 'g'), (_, arrows) => `<p data-indent="${arrows.length}">`);
+  return html;
 }

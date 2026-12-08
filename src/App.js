@@ -1046,6 +1046,8 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
   const [title, setTitle] = useState(note?.title || '');
   const [content, setContent] = useState(note?.content || '');
   const [tags, setTags] = useState(note?.tags?.join(', ') || '');
+  const [fontSize, setFontSize] = useState(note?.font_size || 'medium');
+  const [lineSpacing, setLineSpacing] = useState(note?.line_spacing || 'normal');
   const [mode, setMode] = useState('format');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -1069,6 +1071,8 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
         tags: parsedTags,
         created: note?.note_created_at || new Date().toISOString(),
         modified: new Date().toISOString(),
+        font_size: fontSize,
+        line_spacing: lineSpacing,
       }]);
       onSave();
     } catch (err) {
@@ -1091,7 +1095,14 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
           <button type="button" className={`editor-tab-btn ${mode === 'markdown' ? 'active' : ''}`} onClick={() => setMode('markdown')}>Markdown</button>
         </div>
         {mode === 'format' ? (
-          <RichNoteEditor markdown={content} onChange={setContent} />
+          <RichNoteEditor
+            markdown={content}
+            onChange={setContent}
+            fontSize={fontSize}
+            lineSpacing={lineSpacing}
+            onFontSizeChange={setFontSize}
+            onLineSpacingChange={setLineSpacing}
+          />
         ) : (
           <textarea value={content} onChange={e => setContent(e.target.value)} rows={16} className="note-markdown-source"
             placeholder={'Write in Markdown: **bold**, *italic*, `code`, - lists, [links](url).\n\nWrap scripture in ==Rev 21:3,4== to highlight it — those get auto-linked to wol.jw.org once saved.'} />
