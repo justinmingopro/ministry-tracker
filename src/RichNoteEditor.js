@@ -167,7 +167,7 @@ const FONT_SIZES = ['small', 'medium', 'large'];
 const LINE_SPACINGS = ['single', 'normal', 'double'];
 
 const RichNoteEditor = forwardRef(function RichNoteEditor({
-  markdown, onChange, fontSize = 'medium', lineSpacing = 'normal', onFontSizeChange, onLineSpacingChange,
+  markdown, onChange, fontSize = 'medium', lineSpacing = 'normal', onFontSizeChange, onLineSpacingChange, readOnly = false,
 }, ref) {
   const editor = useEditor({
     extensions: EXTENSIONS,
@@ -213,6 +213,12 @@ const RichNoteEditor = forwardRef(function RichNoteEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editor, markdown]);
 
+  // Giving a talk from a note means wanting it read-only and chrome-free —
+  // the toolbar and every control below are for writing, not presenting.
+  useEffect(() => {
+    editor?.setEditable(!readOnly);
+  }, [editor, readOnly]);
+
   useImperativeHandle(ref, () => ({
     focus: () => editor?.commands.focus(),
   }));
@@ -244,45 +250,47 @@ const RichNoteEditor = forwardRef(function RichNoteEditor({
 
   return (
     <div className="richtext-editor">
-      <div className="richtext-toolbar">
-        <ToolbarBtn title="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Italic" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Underline" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Strikethrough" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Highlight / scripture" active={editor.isActive('highlight')} onClick={() => editor.chain().focus().toggleHighlight().run()}><Highlighter size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Code" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></ToolbarBtn>
-        <span className="richtext-sep" />
-        <ToolbarBtn title="Heading" active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Subheading" active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 size={15} /></ToolbarBtn>
-        <span className="richtext-sep" />
-        <ToolbarBtn title="Bullet list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().updateAttributes('paragraph', { indent: 0 }).toggleBulletList().run()}><List size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().updateAttributes('paragraph', { indent: 0 }).toggleOrderedList().run()}><ListOrdered size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Quote" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Link" active={editor.isActive('link')} onClick={setLink}><Link2 size={15} /></ToolbarBtn>
-        <span className="richtext-sep" />
-        <ToolbarBtn title="Decrease indent" onClick={() => applyIndentDelta(editor, -1)}><Outdent size={15} /></ToolbarBtn>
-        <ToolbarBtn title="Increase indent" onClick={() => applyIndentDelta(editor, 1)}><Indent size={15} /></ToolbarBtn>
-        {onFontSizeChange && (
-          <select
-            className="richtext-select"
-            title="Font size"
-            value={fontSize}
-            onChange={(e) => onFontSizeChange(e.target.value)}
-          >
-            {FONT_SIZES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-          </select>
-        )}
-        {onLineSpacingChange && (
-          <select
-            className="richtext-select"
-            title="Line spacing"
-            value={lineSpacing}
-            onChange={(e) => onLineSpacingChange(e.target.value)}
-          >
-            {LINE_SPACINGS.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
-          </select>
-        )}
-      </div>
+      {!readOnly && (
+        <div className="richtext-toolbar">
+          <ToolbarBtn title="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Italic" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Underline" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Strikethrough" active={editor.isActive('strike')} onClick={() => editor.chain().focus().toggleStrike().run()}><Strikethrough size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Highlight / scripture" active={editor.isActive('highlight')} onClick={() => editor.chain().focus().toggleHighlight().run()}><Highlighter size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Code" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()}><Code size={15} /></ToolbarBtn>
+          <span className="richtext-sep" />
+          <ToolbarBtn title="Heading" active={editor.isActive('heading', { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Subheading" active={editor.isActive('heading', { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 size={15} /></ToolbarBtn>
+          <span className="richtext-sep" />
+          <ToolbarBtn title="Bullet list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().updateAttributes('paragraph', { indent: 0 }).toggleBulletList().run()}><List size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().updateAttributes('paragraph', { indent: 0 }).toggleOrderedList().run()}><ListOrdered size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Quote" active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Link" active={editor.isActive('link')} onClick={setLink}><Link2 size={15} /></ToolbarBtn>
+          <span className="richtext-sep" />
+          <ToolbarBtn title="Decrease indent" onClick={() => applyIndentDelta(editor, -1)}><Outdent size={15} /></ToolbarBtn>
+          <ToolbarBtn title="Increase indent" onClick={() => applyIndentDelta(editor, 1)}><Indent size={15} /></ToolbarBtn>
+          {onFontSizeChange && (
+            <select
+              className="richtext-select"
+              title="Font size"
+              value={fontSize}
+              onChange={(e) => onFontSizeChange(e.target.value)}
+            >
+              {FONT_SIZES.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+          )}
+          {onLineSpacingChange && (
+            <select
+              className="richtext-select"
+              title="Line spacing"
+              value={lineSpacing}
+              onChange={(e) => onLineSpacingChange(e.target.value)}
+            >
+              {LINE_SPACINGS.map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+            </select>
+          )}
+        </div>
+      )}
       <EditorContent
         editor={editor}
         className="richtext-content"

@@ -4,7 +4,7 @@ import {
   Search, Plus, ChevronLeft, BookOpen, MapPin, Phone,
   User, Calendar, Tag, Edit2, Trash2, X, Sun, Moon,
   Filter, ChevronDown, AlertCircle, Download, Upload, Sparkles, LogOut, History, FileText,
-  Link2, ExternalLink, Paperclip, Image as ImageIcon
+  Link2, ExternalLink, Paperclip, Image as ImageIcon, Presentation
 } from 'lucide-react';
 import RichNoteEditor from './RichNoteEditor';
 import './App.css';
@@ -1051,6 +1051,7 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
   const [mode, setMode] = useState('format');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [presenting, setPresenting] = useState(false);
 
   const handleSubmit = async e => {
     e.preventDefault();
@@ -1082,6 +1083,23 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
     }
   };
 
+  if (presenting) {
+    return (
+      <div className="note-present">
+        <RichNoteEditor
+          markdown={content}
+          onChange={setContent}
+          fontSize={fontSize}
+          lineSpacing={lineSpacing}
+          readOnly
+        />
+        <button type="button" className="note-present-edit-fab" onClick={() => setPresenting(false)}>
+          <Edit2 size={14} /> Edit
+        </button>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit} className="form">
       {error && <div className="error-msg"><AlertCircle size={14} /> {error}</div>}
@@ -1093,6 +1111,11 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
         <div className="editor-tabs">
           <button type="button" className={`editor-tab-btn ${mode === 'format' ? 'active' : ''}`} onClick={() => setMode('format')}>Format</button>
           <button type="button" className={`editor-tab-btn ${mode === 'markdown' ? 'active' : ''}`} onClick={() => setMode('markdown')}>Markdown</button>
+          {note && (
+            <button type="button" className="editor-tab-btn present-tab-btn" onClick={() => setPresenting(true)} title="Hide editing controls for giving this talk">
+              <Presentation size={13} /> Present
+            </button>
+          )}
         </div>
         {mode === 'format' ? (
           <RichNoteEditor
