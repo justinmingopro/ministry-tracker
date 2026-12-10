@@ -1042,7 +1042,7 @@ function NoteAttachments({ noteId }) {
   );
 }
 
-function NoteEditor({ note, onSave, onClose, onDelete }) {
+function NoteEditor({ note, onSave, onClose, onDelete, presenting, setPresenting }) {
   const [title, setTitle] = useState(note?.title || '');
   const [content, setContent] = useState(note?.content || '');
   const [tags, setTags] = useState(note?.tags?.join(', ') || '');
@@ -1051,7 +1051,6 @@ function NoteEditor({ note, onSave, onClose, onDelete }) {
   const [mode, setMode] = useState('format');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [presenting, setPresenting] = useState(false);
 
   const handleSubmit = async e => {
     e.preventDefault();
@@ -1188,6 +1187,7 @@ function NotesView({ highlightNote, onHighlighted }) {
   const [showEditor, setShowEditor] = useState(false);
   const [editingNote, setEditingNote] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [presenting, setPresenting] = useState(false);
   const noteRefs = useRef({});
 
   const loadNotes = useCallback(async () => {
@@ -1210,8 +1210,8 @@ function NotesView({ highlightNote, onHighlighted }) {
     return () => clearTimeout(t);
   }, [highlightNote, loading, onHighlighted]);
 
-  const openEditor = (note) => { setEditingNote(note); setShowEditor(true); };
-  const closeEditor = () => { setShowEditor(false); setEditingNote(null); };
+  const openEditor = (note) => { setEditingNote(note); setShowEditor(true); setPresenting(false); };
+  const closeEditor = () => { setShowEditor(false); setEditingNote(null); setPresenting(false); };
 
   const handleDelete = async (note) => {
     // The note_attachments rows cascade-delete with the note, but that
@@ -1272,12 +1272,19 @@ function NotesView({ highlightNote, onHighlighted }) {
       </main>
 
       {showEditor && (
-        <Modal title={editingNote ? 'Edit Note' : 'New Note'} onClose={closeEditor} wide big>
+        <Modal
+          title={presenting ? (editingNote?.title || 'Untitled') : (editingNote ? 'Edit Note' : 'New Note')}
+          onClose={closeEditor}
+          wide
+          big
+        >
           <NoteEditor
             note={editingNote}
             onSave={() => { closeEditor(); loadNotes(); }}
             onClose={closeEditor}
             onDelete={(note) => { setShowEditor(false); setConfirmDelete(note); }}
+            presenting={presenting}
+            setPresenting={setPresenting}
           />
         </Modal>
       )}
