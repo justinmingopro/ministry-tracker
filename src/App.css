@@ -913,7 +913,7 @@ body {
 .note-card:hover { border-color: var(--accent); }
 
 /* Note editor: Write/Preview toggle */
-.editor-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.editor-tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
 
 .editor-tab-btn {
   background: var(--surface2);
@@ -926,9 +926,14 @@ body {
   padding: 5px 12px;
   cursor: pointer;
   transition: color var(--transition), border-color var(--transition);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .editor-tab-btn.active { color: var(--accent); border-color: var(--accent); }
+
+.present-tab-btn { margin-left: auto; }
 
 .note-preview {
   background: var(--surface2);
@@ -1037,6 +1042,42 @@ body {
 .richtext-content .ProseMirror mark { background: rgba(250,204,21,0.35); color: inherit; border-radius: 3px; padding: 0 2px; }
 .richtext-content .ProseMirror a { color: var(--accent); }
 .richtext-content .ProseMirror blockquote { border-left: 3px solid var(--border); padding-left: 12px; color: var(--text-muted); margin: 0 0 0.7em; }
+
+/* Present mode: giving the talk from a note shouldn't come with the
+   toolbar, title/tags fields and save/cancel buttons still on screen — just
+   the outline, full height, with one low-profile button back to editing. */
+.note-present { display: flex; flex-direction: column; height: 100%; min-height: 60vh; position: relative; }
+.note-present .richtext-editor { flex: 1; min-height: 0; border: none; border-radius: 0; background: transparent; }
+.note-present .richtext-content {
+  height: 100%;
+  max-height: none;
+  padding: 24px 28px 72px;
+}
+.note-present-edit-fab {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+  opacity: 0.6;
+  transition: opacity var(--transition);
+}
+.note-present-edit-fab:hover { opacity: 1; }
+
+@media (pointer: coarse) and (min-width: 700px) {
+  .modal-big .note-present { flex: 1; min-height: 0; }
+}
 
 /* Letters */
 .letter-viewer { display: flex; flex-direction: column; }
