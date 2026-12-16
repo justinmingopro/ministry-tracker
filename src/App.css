@@ -1051,7 +1051,11 @@ body {
 .note-present .richtext-content {
   height: 100%;
   max-height: none;
-  padding: 24px 28px 72px;
+  /* Generous bottom padding so the last lines of a long outline can still
+     be scrolled up near the top of the screen, not just up to the bottom
+     edge — the point of Present mode is keeping whatever line you're on
+     near the top for eye contact, all the way to the end of the talk. */
+  padding: 24px 28px 80vh;
 }
 .note-present-edit-fab {
   position: absolute;
