@@ -4,9 +4,10 @@ import {
   Search, Plus, ChevronLeft, BookOpen, MapPin, Phone,
   User, Calendar, Tag, Edit2, Trash2, X, Sun, Moon,
   Filter, ChevronDown, AlertCircle, Download, Upload, Sparkles, LogOut, History, FileText,
-  Link2, ExternalLink, Paperclip, Image as ImageIcon, Presentation
+  Link2, ExternalLink, Paperclip, Image as ImageIcon, Presentation, Globe
 } from 'lucide-react';
 import RichNoteEditor from './RichNoteEditor';
+import { formatAnswer } from './formatAnswer';
 import './App.css';
 
 // Attaches the current Supabase session's access token so server-side API
@@ -1660,26 +1661,18 @@ function LettersView() {
   );
 }
 
-function formatAnswer(text) {
-  const urlRegex = /(https?:\/\/wol\.jw\.org[^\s)]+)/g;
-  const linked = text.replace(urlRegex, (url) => {
-    const label = url.replace('https://wol.jw.org', 'wol.jw.org/…').slice(0, 60);
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
-  });
-  return linked
-    .split(/\n\n+/)
-    .filter((p) => p.trim())
-    .map((p) => `<p>${p.replace(/\n/g, ' ').trim()}</p>`)
-    .join('');
-}
-
-async function callResearchAPI(question, thread, onDelta) {
+// `extra` is only used for the separate "other sources" answer:
+// { mode: 'other', wolAnswer }. The wol thread is sent as-is either way — it
+// is built from each turn's wol answer only, so an other-sources answer never
+// feeds back into the wol.jw.org answers.
+async function callResearchAPI(question, thread, onDelta, extra = {}) {
   const res = await fetch('/api/search', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
     body: JSON.stringify({
       question,
       thread: thread.map((t) => ({ q: t.q, a: t.rawA })),
+      ...extra,
     }),
   });
 
@@ -1718,15 +1711,26 @@ async function callResearchAPI(question, thread, onDelta) {
 // from an Error we throw for a server-reported failure. That's transient, so
 // give it one automatic retry before surfacing it — for both a brand-new
 // question and a follow-up, since either can hit the same kind of blip.
-async function callResearchAPIWithRetry(question, thread, onDelta, onRetry) {
+async function callResearchAPIWithRetry(question, thread, onDelta, onRetry, extra) {
   try {
-    return await callResearchAPI(question, thread, onDelta);
+    return await callResearchAPI(question, thread, onDelta, extra);
   } catch (err) {
     if (!(err instanceof TypeError)) throw err;
     await new Promise((r) => setTimeout(r, 1000));
     onRetry?.();
-    return await callResearchAPI(question, thread, onDelta);
+    return await callResearchAPI(question, thread, onDelta, extra);
   }
+}
+
+// What gets saved to research_sessions.turns for one turn. `other` (the
+// separate outside-sources answer) is only present once it has been asked for.
+function serializeTurn(t) {
+  return {
+    q: t.q,
+    a: t.rawA,
+    references: t.references,
+    ...(t.other ? { other: t.other.rawA } : {}),
+  };
 }
 
 function NoteReferenceChips({ references, onNavigateToNote }) {
@@ -1797,6 +1801,9 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
   const [error, setError] = useState('');
   const [partialAnswer, setPartialAnswer] = useState('');
   const [isResumed, setIsResumed] = useState(false);
+  // The separate "other sources" answer is asked for per turn, on demand.
+  // `index` is the turn currently being looked up (null when idle).
+  const [otherState, setOtherState] = useState({ index: null, partial: '', error: '', errorIndex: null });
   const askedFor = useRef(null);
   const resumedFor = useRef(null);
   const sessionIdRef = useRef(null);
@@ -1806,6 +1813,7 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
     askedFor.current = question;
     sessionIdRef.current = null;
     setIsResumed(false);
+    setOtherState({ index: null, partial: '', error: '', errorIndex: null });
     setThread([]);
     setPendingQuestion(question);
     setStatus('loading');
@@ -1848,17 +1856,57 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
     askedFor.current = resumeSession.first_question;
     sessionIdRef.current = resumeSession.id;
     setIsResumed(true);
+    setOtherState({ index: null, partial: '', error: '', errorIndex: null });
     setThread((resumeSession.turns || []).map((t) => ({
       q: t.q, rawA: t.a, htmlA: formatAnswer(t.a), references: t.references || [],
+      other: t.other ? { rawA: t.other, htmlA: formatAnswer(t.other) } : null,
     })));
     setStatus('done');
     setError('');
     onResumed?.();
   }, [resumeSession, onResumed]);
 
+  const otherBusy = otherState.index !== null;
+
+  // Like the follow-up save, a failure here is only a console note — the
+  // answer itself already succeeded and is on screen.
+  const saveTurns = async (turns) => {
+    if (!sessionIdRef.current) return;
+    const { error: saveErr } = await supabase
+      .from('research_sessions')
+      .update({ turns: turns.map(serializeTurn), updated_at: new Date() })
+      .eq('id', sessionIdRef.current);
+    if (saveErr) console.warn('Failed to update research session:', saveErr);
+  };
+
+  // Runs the separate outside-wol.jw.org answer for one turn, using that
+  // turn's own wol answer for comparison. Follow-ups are held back while it
+  // runs so the thread can't change underneath it.
+  const askOtherSources = async (i) => {
+    const turn = thread[i];
+    if (!turn || otherBusy || status === 'loading') return;
+    setOtherState({ index: i, partial: '', error: '', errorIndex: null });
+    try {
+      const result = await callResearchAPIWithRetry(
+        turn.q, [],
+        (delta) => setOtherState((s) => ({ ...s, partial: s.partial + delta })),
+        () => setOtherState((s) => ({ ...s, partial: '' })),
+        { mode: 'other', wolAnswer: turn.rawA },
+      );
+      const newThread = thread.map((t, j) => (
+        j === i ? { ...t, other: { rawA: result.answer, htmlA: formatAnswer(result.answer) } } : t
+      ));
+      setThread(newThread);
+      setOtherState({ index: null, partial: '', error: '', errorIndex: null });
+      await saveTurns(newThread);
+    } catch (err) {
+      setOtherState({ index: null, partial: '', error: err.message, errorIndex: i });
+    }
+  };
+
   const askFollowUp = async () => {
     const q = followUp.trim();
-    if (!q || status === 'loading') return;
+    if (!q || status === 'loading' || otherBusy) return;
     setFollowUp('');
     setPendingQuestion(q);
     setStatus('loading');
@@ -1874,16 +1922,7 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
       const newThread = [...thread, { q, rawA, htmlA: formatAnswer(rawA), references }];
       setThread(newThread);
       setStatus('done');
-      if (sessionIdRef.current) {
-        const { error: saveErr } = await supabase
-          .from('research_sessions')
-          .update({
-            turns: newThread.map((t) => ({ q: t.q, a: t.rawA, references: t.references })),
-            updated_at: new Date(),
-          })
-          .eq('id', sessionIdRef.current);
-        if (saveErr) console.warn('Failed to update research session:', saveErr);
-      }
+      await saveTurns(newThread);
     } catch (err) {
       // Restore the question so the user doesn't have to retype it to try again.
       setFollowUp(q);
@@ -1907,6 +1946,39 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
           )}
           <div className="ai-answer-body" dangerouslySetInnerHTML={{ __html: turn.htmlA }} />
           <NoteReferenceChips references={turn.references} onNavigateToNote={onNavigateToNote} />
+
+          {/* The separate outside-wol.jw.org answer: always its own card with
+              its own label, so it can't be mistaken for the answer above. */}
+          {turn.other && (
+            <div className="ai-other-card">
+              <div className="ai-other-header"><Globe size={12} /> Other sources — not wol.jw.org</div>
+              <div className="ai-answer-body" dangerouslySetInnerHTML={{ __html: turn.other.htmlA }} />
+            </div>
+          )}
+          {!turn.other && otherState.index === i && (
+            <div className="ai-other-card">
+              <div className="ai-other-header"><Globe size={12} /> Other sources — not wol.jw.org</div>
+              {otherState.partial ? (
+                <div className="ai-answer-body" dangerouslySetInnerHTML={{ __html: formatAnswer(otherState.partial) }} />
+              ) : (
+                <div className="loading" style={{ padding: '4px 0' }}>Checking other Bible reference sources...</div>
+              )}
+            </div>
+          )}
+          {!turn.other && otherState.index !== i && status !== 'loading' && (
+            <button
+              type="button"
+              className="btn-secondary small ai-other-btn"
+              onClick={() => askOtherSources(i)}
+              disabled={otherBusy}
+              title="Search lexicons, translators' notes, and other commentaries outside wol.jw.org"
+            >
+              <Globe size={13} /> Compare other sources
+            </button>
+          )}
+          {otherState.error && otherState.errorIndex === i && (
+            <div className="error-msg"><AlertCircle size={14} /> {otherState.error}</div>
+          )}
         </div>
       ))}
       {status === 'loading' && (
@@ -1924,7 +1996,7 @@ function AIAnswerCard({ question, resumeSession, onResumed, onNavigateToNote }) 
       {status === 'error' && (
         <div className="error-msg"><AlertCircle size={14} /> {error}</div>
       )}
-      {thread.length > 0 && status !== 'loading' && (
+      {thread.length > 0 && status !== 'loading' && !otherBusy && (
         <div className="ai-followup-row">
           <div className="search-wrap" style={{ flex: 1 }}>
             <FollowUpInput value={followUp} onChange={setFollowUp} onSubmit={askFollowUp} />

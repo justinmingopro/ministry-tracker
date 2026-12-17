@@ -882,6 +882,28 @@ body {
 
 .ai-followup-row { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
 
+/* The separate outside-wol.jw.org answer. Dashed, muted border and a neutral
+   label keep it visibly distinct from the accent-colored wol.jw.org answer. */
+.ai-other-card {
+  background: var(--surface2);
+  border: 1px dashed var(--text-muted);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-top: 14px;
+}
+.ai-other-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+.ai-other-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; }
+
 .note-ref-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 
 .note-ref-chip {
