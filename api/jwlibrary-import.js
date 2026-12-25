@@ -144,7 +144,13 @@ async function getGoogleAccessToken(clientEmail, privateKey) {
 }
 
 async function findLatestBackup(accessToken, folderId) {
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
+  // Filter for the extension in the Drive query itself, not just client-side
+  // after fetching a handful of recent items — the folder can (and does)
+  // also hold other unrelated recent files (talk notes, etc.) that would
+  // otherwise crowd the actual backup out of a small, unfiltered page.
+  const q = encodeURIComponent(
+    `'${folderId}' in parents and trashed = false and name contains '.jwlibrary'`
+  );
   const url = `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=10&fields=files(id,name,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   const data = await resp.json();
